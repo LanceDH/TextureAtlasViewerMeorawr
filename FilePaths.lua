@@ -2875,6 +2875,7 @@ _addon.FilePaths = {
 	[8419564] = "interface/talentframe/uilegacychallengeframetilec60",
 	[8419586] = "interface/talentframe/uilegacychallengeframetile2xc60",
 	[8424995] = "interface/dressupframe/dressingroomc60",
+	[8425294] = "interface/roomhalloweenmanor/roomhalloweenmanor",
 	[8426725] = "interface/common/commoninternaltabc60",
 	[8426727] = "interface/common/commoninternaltab2xc60",
 	[8426737] = "interface/collections/collectionsc60",
