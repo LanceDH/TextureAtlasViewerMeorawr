@@ -1,9 +1,10 @@
 max_line_length = false
 
 exclude_files = {
-	"Data_Mainline.lua",
+	"Data_Forever.lua",
+	"Data_Mists.lua",
+	"Data_Standard.lua",
 	"Data_TBC.lua",
-	"Data_TWW.lua",
 	"Data_Vanilla.lua",
 	"Data_Wrath.lua",
 }
@@ -34,14 +35,27 @@ stds.wow = {
 	},
 
 	read_globals = {
+		C_Intl = {
+			fields = {
+				"GetSortKey",
+			},
+		},
+
 		C_Texture = {
 			fields = {
+				"GetAtlasElements",
 				"GetAtlasInfo",
 			},
 		},
 
 		Enum = {
 			fields = {
+				CollationStrength = {
+					fields = {
+						"Primary",
+					},
+				},
+
 				UITextureSliceMode = {
 					fields = {
 						"Stretched",
@@ -66,7 +80,9 @@ stds.wow = {
 		"ClearOverrideBindings",
 		"ColorPickerFrame",
 		"CreateColor",
+		"CreateDataProvider",
 		"CreateFramePool",
+		"CreateScrollBoxListLinearView",
 		"ExecuteFrameScript",
 		"FindInTableIf",
 		"floor",
@@ -78,12 +94,6 @@ stds.wow = {
 		"GRAY_FONT_COLOR",
 		"GREEN_FONT_COLOR",
 		"HIGHLIGHT_FONT_COLOR",
-		"HybridScrollFrame_CreateButtons",
-		"HybridScrollFrame_GetButtons",
-		"HybridScrollFrame_GetOffset",
-		"HybridScrollFrame_ScrollToIndex",
-		"HybridScrollFrame_SetDoNotHideScrollBar",
-		"HybridScrollFrame_Update",
 		"InCombatLockdown",
 		"IsControlKeyDown",
 		"LE_EXPANSION_BURNING_CRUSADE",
@@ -103,11 +113,14 @@ stds.wow = {
 		"RED_FONT_COLOR",
 		"Round",
 		"Saturate",
+		"ScrollBoxConstants",
+		"ScrollUtil",
 		"SetOverrideBindingClick",
 		"tinsert",
 		"TOOLTIP_DEFAULT_BACKGROUND_COLOR",
 		"UIParent",
 		"UISpecialFrames",
+		"UNKNOWN",
 		"wipe",
 		"YELLOW_FONT_COLOR",
 	},

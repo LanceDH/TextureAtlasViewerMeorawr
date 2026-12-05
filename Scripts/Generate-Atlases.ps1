@@ -2,20 +2,29 @@
 
 <#
 .SYNOPSIS
-	Generates an output document of atlases pulled from WoW client databases
-	suitable for use with the Texture Atlas Viewer addon.
+	Generates a file ID to texture path lookup table from WoW client databases.
 #>
 [CmdletBinding()]
-param (
-	# Product name to generate atlases for, using the latest CDN version.
-	[Parameter(Mandatory=$true)]
-	[ValidateNotNull()]
-	[string] $Product,
+param ()
 
-	# Expansion level constant to check when loading the data.
-	[Parameter(Mandatory=$false)]
-	[string] $ExpansionLevel
+$ActiveProducts = @(
+	@{ Name = "wow"; Mandatory = $true }
+	@{ Name = "wow_beta"; Mandatory = $false }
+	@{ Name = "wowt"; Mandatory = $false }
+	@{ Name = "wowxptr"; Mandatory = $false }
+	@{ Name = "wow_classic"; Mandatory = $true }
+	@{ Name = "wow_classic_beta"; Mandatory = $false }
+	@{ Name = "wow_classic_ptr"; Mandatory = $false }
+	@{ Name = "wow_classic_era"; Mandatory = $true }
+	@{ Name = "wow_classic_era_ptr"; Mandatory = $false }
+	@{ Name = "wow_anniversary"; Mandatory = $true }
+	@{ Name = "wow_anniversary_ptr"; Mandatory = $false }
+	@{ Name = "wow_classic_titan"; Mandatory = $false }
+	@{ Name = "wow_classic_titan_ptr"; Mandatory = $false }
 )
+
+$OutputPath = Join-Path -Path $PSScriptRoot -ChildPath "..\FilePaths.lua"
+$TemporaryOutputPath = "$OutputPath.tmp"
 
 function New-LookupTable {
 	[CmdletBinding()]
@@ -43,9 +52,15 @@ function New-LookupTable {
 }
 
 function Get-ProductVersion([string] $Product) {
-	Invoke-WebRequest "https://wago.tools/api/builds/${Product}/latest" `
+	$Version = Invoke-WebRequest "https://wago.tools/api/builds/${Product}/latest" `
 		| ConvertFrom-Json `
 		| Select-Object -ExpandProperty version
+
+	if ([string]::IsNullOrWhiteSpace([string] $Version)) {
+		throw "The product version endpoint returned no version."
+	}
+
+	$Version
 }
 
 function Get-ClientDatabase([string] $Name, [string] $Version) {
@@ -58,107 +73,92 @@ function Get-Listfile {
 		| ConvertFrom-Csv -Delimiter ";" -Header "ID", "Name"
 }
 
-function Get-Atlases([string] $Version) {
-	$Version = Get-ProductVersion -Product $Product
-	$Elements = Get-ClientDatabase -Name "UiTextureAtlasElement" -Version $Version
-	$Atlases = Get-ClientDatabase -Name "UiTextureAtlas" -Version $Version | New-LookupTable -Property ID
-	$Members = Get-ClientDatabase -Name "UiTextureAtlasMember" -Version $Version | New-LookupTable -Property UiTextureAtlasElementID
-	$Files = Get-Listfile | New-LookupTable -Property ID
+function Get-FilePaths([string] $Version, [hashtable] $Files) {
+	$Atlases = Get-ClientDatabase -Name "UiTextureAtlas" -Version $Version
 
-	$Elements | ForEach-Object {
-		$Member = $Members[$_.ID]
+	foreach ($Atlas in $Atlases) {
+		$File = $Files[$Atlas.FileDataID]
 
-		if ($Member) {
-			$Atlas = $Atlases[$Member.UiTextureAtlasID]
-			$File = $Files[$Atlas.FileDataID]
+		if (-not $File) {
+			continue
+		}
 
-			@{
-				Name = $_.Name
-				Left = $Member.CommittedLeft / $Atlas.AtlasWidth
-				Right = $Member.CommittedRight / $Atlas.AtlasWidth
-				Top = $Member.CommittedTop / $Atlas.AtlasHeight
-				Bottom = $Member.CommittedBottom / $Atlas.AtlasHeight
-				Width = ($Member.OverrideWidth -ne 0 ? $Member.OverrideWidth : $Member.CommittedRight - $Member.CommittedLeft)
-				Height = ($Member.OverrideHeight -ne 0 ? $Member.OverrideHeight : $Member.CommittedBottom - $Member.CommittedTop)
-				TileHorizontally = [bool] ($Member.CommittedFlags -band 0x4)
-				TileVertically = [bool] ($Member.CommittedFlags -band 0x2)
-				AtlasID = $Atlas.ID
-				FileDataID = $Atlas.FileDataID
-				FileName = ($File ? $File.Name.Substring(0, $File.Name.LastIndexOf(".")) : $Atlas.FileDataID)
-			}
+		$FileName = $File.Name
+		$Extension = [IO.Path]::GetExtension($FileName)
+
+		[PSCustomObject] @{
+			FileDataID = [int] $Atlas.FileDataID
+			FileName = if ($Extension) { $FileName.Substring(0, $FileName.Length - $Extension.Length) } else { $FileName }
 		}
 	}
 }
 
-function Write-GroupedAtlases {
+function Write-FilePaths {
 	[CmdletBinding()]
 	param(
 		[Parameter(Mandatory=$true, ValueFromPipeline=$true)]
-		[Object[]] $InputObject,
-
-		[Parameter(Mandatory=$true)]
-		[ValidateNotNull()]
-		[string] $Product,
-
-		[Parameter(Mandatory=$true)]
-		[ValidateNotNull()]
-		[string] $Version,
-
-		[Parameter(Mandatory=$false)]
-		[string] $ExpansionLevel
+		[Object[]] $InputObject
 	)
 
 	begin {
-		"local _, _addon = ..."
-
-		if ($ExpansionLevel) {
-			@"
-
-if LE_EXPANSION_LEVEL_CURRENT ~= $($ExpansionLevel) then
-    return;
-end
-"@
-		}
-
 		@"
+local _, _addon = ...
 
--- \/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/
-
-local AtlasInfo = {
+_addon.FilePaths = {
 "@
 	}
 
 	process {
-		foreach ($GroupInfo in $InputObject) {
-			"`t[`"$($GroupInfo.Name)`"] = {"
-			foreach ($_ in $GroupInfo.Group) {
-				"`t`t[`"$($_.Name)`"] = { $($_.Width), $($_.Height), $($_.Left), $($_.Right), $($_.Top), $($_.Bottom), $($_.TileHorizontally ? "true" : "false"), $($_.TileVertically ? "true" : "false") },"
-			}
-			"`t},"
+		foreach ($File in $InputObject) {
+			$EscapedFileName = $File.FileName.Replace("\", "\\").Replace('"', '\"')
+			"`t[$($File.FileDataID)] = `"$EscapedFileName`","
 		}
 	}
 
 	end {
 		@"
 }
-
--- /\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\/\
--- Replace content in this area
--- Make sure the 'return AtlasInfo' at the end is not included
---------------------------------------------
-
--- Don't remove this!
-_addon.data = AtlasInfo
-_addon.dataBuild = $($Version.Split(".")[3])
-_addon.dataExpansion = $(if ($ExpansionLevel) { $ExpansionLevel } else { "nil" })
 "@
 	}
 }
 
-$Version = Get-ProductVersion -Product $Product
+try {
+	$Files = Get-Listfile | New-LookupTable -Property ID
+	$FilePaths = @{}
+	$MissingMandatoryProducts = @()
 
-Get-Atlases -Version $Version `
-	| Sort-Object -Property Name `
-	| Group-Object -Property FileName `
-	| Sort-Object -Property Name `  # Sorts by the grouped-by filename.
-	| Write-GroupedAtlases -Product $Product -Version $Version -ExpansionLevel $ExpansionLevel
+	foreach ($Product in $ActiveProducts) {
+		try {
+			$Version = Get-ProductVersion -Product $Product.Name
+			foreach ($File in (Get-FilePaths -Version $Version -Files $Files)) {
+				$FilePaths[$File.FileDataID] = $File.FileName
+			}
+		}
+		catch {
+			Write-Warning "Unable to generate file data for product '$($Product.Name)': $($_.Exception.Message)"
+			if ($Product.Mandatory) {
+				$MissingMandatoryProducts += $Product.Name
+			}
+		}
+	}
+
+	if ($MissingMandatoryProducts.Count -gt 0) {
+		throw "Unable to generate file data for mandatory product(s): $($MissingMandatoryProducts -join ', ')."
+	}
+
+	$FilePaths.GetEnumerator()
+		| Sort-Object -Property Key
+		| ForEach-Object {
+			[PSCustomObject] @{
+				FileDataID = [int] $_.Key
+				FileName = $_.Value
+			}
+		}
+		| Write-FilePaths
+		| Set-Content -Path $TemporaryOutputPath -Encoding utf8
+
+	Move-Item -Path $TemporaryOutputPath -Destination $OutputPath -Force
+}
+finally {
+	Remove-Item -Path $TemporaryOutputPath -Force -ErrorAction SilentlyContinue
+}
